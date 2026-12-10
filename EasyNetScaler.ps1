@@ -96,7 +96,7 @@ param(
 	[switch]$GuiChild
 )
 
-$ScriptVersion = '2.2.19'
+$ScriptVersion = '2.2.20'
 
 $putty = "$PSScriptRoot\putty.exe"
 $pscp = "$PSScriptRoot\pscp.exe"
@@ -884,14 +884,18 @@ Function Show-CompareDialog {
 }
 
 Function Update-Script {
+	$TempScript = "$PSCommandPath.$PID.update.ps1"
 	try {
-		$RemoteScript = irm "https://raw.githubusercontent.com/hpmillaard/EasyNetScaler/main/EasyNetScaler.ps1" -UseBasicParsing
+		iwr "https://raw.githubusercontent.com/hpmillaard/EasyNetScaler/main/EasyNetScaler.ps1" -UseBasicParsing -OutFile $TempScript -EA 1
+		$RemoteScript = gc $TempScript -Raw -Encoding UTF8 -EA 1
 		$LatestVersion = if ($RemoteScript -match '\$ScriptVersion\s*=\s*[''"]([0-9\.]+)[''"]') { $Matches[1] } else { throw "Version not found" }
 		
 		if ([Version]$LatestVersion -gt [Version]$ScriptVersion) {
 			if ([System.Windows.Forms.MessageBox]::Show("New version ($LatestVersion) available!`n`nUpdate now?", "Update", "YesNo", "Question") -eq "Yes") {
-				$RemoteScript | Out-File "$ENV:TEMP\update.ps1" -Encoding UTF8
-				Move-Item "$ENV:TEMP\update.ps1" $PSCommandPath -Force
+				$ParseErrors = $null
+				$null = [System.Management.Automation.Language.Parser]::ParseFile($TempScript, [ref]$null, [ref]$ParseErrors)
+				if ($ParseErrors) { throw "Downloaded script contains a syntax error: $($ParseErrors[0].Message)" }
+				mv -LiteralPath $TempScript -Destination $PSCommandPath -Force -EA 1
 				Write-Host "Updated to version $LatestVersion! Restarting..." -F Green
 				$restartArgs = "-File `"$PSCommandPath`""
 				if ($Username) { $restartArgs += " -Username $Username" }
@@ -905,6 +909,7 @@ Function Update-Script {
 		else { [System.Windows.Forms.MessageBox]::Show("Already latest version ($ScriptVersion)!", "Up to date", "OK", "Information") }
 	}
 	catch { [System.Windows.Forms.MessageBox]::Show("Update failed: $($_.Exception.Message)", "Error", "OK", "Error") }
+	finally { del -LiteralPath $TempScript -EA 0 }
 }
 
 function TogglePWD {
